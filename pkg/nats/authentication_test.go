@@ -4,9 +4,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/inovacc/nats-provider/pkg/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"pdfVenezuela/pkg/testutils"
 )
 
 func TestAuthenticationLoad(t *testing.T) {
@@ -15,7 +15,7 @@ func TestAuthenticationLoad(t *testing.T) {
 	cfg := Config{
 		URL:      natsContainer.URL,
 		Name:     tNatsName,
-		NKeySeed: string(bootstrapSeed),
+		NKeySeed: bootstrapSeed,
 		Timeout:  tNatsTimeout,
 	}
 

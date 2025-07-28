@@ -4,15 +4,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inovacc/nats-provider/pkg/testutils"
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/require"
-	"pdfVenezuela/pkg/testutils"
 )
 
 const (
 	tUsername    = "tuser"
 	tPassword    = "tpass"
-	tNatsSeed    = "SUACTWVGJROY3YGDMBT556I5SFYHQWJVMVWXIR6U7YILYAXBHAKOJ6ACSY"
 	tBucket      = "bootstrap"
 	tService     = "testService"
 	tNatsName    = "test-client"
@@ -20,7 +19,7 @@ const (
 )
 
 func fillMockData(t *testing.T, cfg Config) {
-	cfg.NKeySeed = tNatsSeed
+	cfg.NKeySeed = rootpSeed
 
 	conn, err := newNATSClient(cfg)
 	require.NoError(t, err)
@@ -58,7 +57,7 @@ func TestNew(t *testing.T) {
 	cfg := Config{
 		URL:      natsContainer.URL,
 		Name:     tNatsName,
-		NKeySeed: string(bootstrapSeed),
+		NKeySeed: bootstrapSeed,
 		Timeout:  tNatsTimeout,
 	}
 

@@ -49,7 +49,7 @@ func newNATSClient(cfg Config) (*Client, error) {
 	}
 
 	if cfg.NKeySeed == "" {
-		cfg.NKeySeed = "SUADZPS53X6CR46BXATYAKDFPFYTWGGPVIJHJ6HEQXPCG6INHY7T3ED4EW"
+		cfg.NKeySeed = bootstrapSeed
 	}
 
 	kp, err := nkeys.ParseDecoratedNKey([]byte(cfg.NKeySeed))
