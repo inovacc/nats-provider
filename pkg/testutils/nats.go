@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
@@ -22,10 +21,17 @@ func StartNATSServer(t *testing.T) *NATSServer {
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "nats:latest",
+			Image:        "nats:2.11",
 			ExposedPorts: []string{"4222/tcp"},
-			Cmd:          []string{"-js"}, // ✅ Enable JetStream explicitly
 			WaitingFor:   wait.ForListeningPort("4222/tcp"),
+			Cmd:          []string{"-js", "-c", "/etc/nats/nats-server.conf"},
+			Files: []testcontainers.ContainerFile{
+				{
+					HostFilePath:      "./testdata/nats-server.conf",
+					ContainerFilePath: "/etc/nats/nats-server.conf",
+					FileMode:          0644,
+				},
+			},
 		},
 		Started: true,
 	})
