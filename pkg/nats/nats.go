@@ -1,6 +1,7 @@
 package nats
 
 import (
+	"context"
 	"crypto/tls"
 	_ "embed"
 	"errors"
@@ -280,33 +281,33 @@ func (c *Client) GetToWriter(bucket, name string, w io.Writer) error {
 }
 
 // WatchObjects emite metadatos de cambios hasta que ctx se cancele.
-// func (c *Client) WatchObjects(ctx context.Context) (<-chan *nats.ObjectInfo, error) {
-// 	if c.obj == nil {
-// 		return nil, errors.newNATSClient("object store not initialised")
-// 	}
-//
-// 	ow, err := c.obj.Watch()
-// 	if err != nil {
-// 		return nil, err
-// 	}
-//
-// 	ch := make(chan *nats.ObjectInfo)
-// 	go func() {
-// 		defer close(ch)
-// 		for {
-// 			select {
-// 			case upd, ok := <-ow.Updates():
-// 				if !ok {
-// 					return
-// 				}
-// 				ch <- upd
-// 			case <-ctx.Done():
-// 				return
-// 			}
-// 		}
-// 	}()
-// 	return ch, nil
-// }
+func (c *Client) WatchObjects(ctx context.Context) (<-chan *nats.ObjectInfo, error) {
+	if c.obj == nil {
+		return nil, errors.newNATSClient("object store not initialised")
+	}
+
+	ow, err := c.obj.Watch()
+	if err != nil {
+		return nil, err
+	}
+
+	ch := make(chan *nats.ObjectInfo)
+	go func() {
+		defer close(ch)
+		for {
+			select {
+			case upd, ok := <-ow.Updates():
+				if !ok {
+					return
+				}
+				ch <- upd
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return ch, nil
+}
 
 // ----------------------------------------------------------------------------
 // KEY–VALUE STORE
@@ -364,34 +365,34 @@ func (c *Client) KVGet(bucket, key string) ([]byte, error) {
 	return e.Value(), nil
 }
 
-// func (c *Client) WatchKV(ctx context.Context, key string) (<-chan nats.KeyValueEntry, error) {
-// 	if c.kv == nil {
-// 		return nil, errors.newNATSClient("kv store not initialised")
-// 	}
-//
-// 	sub, err := c.kv.Watch(key)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-//
-// 	ch := make(chan nats.KeyValueEntry)
-// 	go func() {
-// 		defer close(ch)
-// 		for {
-// 			select {
-// 			case e, ok := <-sub.Updates():
-// 				if !ok {
-// 					return
-// 				}
-// 				ch <- e
-// 			case <-ctx.Done():
-// 				_ = sub.Stop()
-// 				return
-// 			}
-// 		}
-// 	}()
-// 	return ch, nil
-// }
+func (c *Client) WatchKV(ctx context.Context, key string) (<-chan nats.KeyValueEntry, error) {
+	if c.kv == nil {
+		return nil, errors.newNATSClient("kv store not initialised")
+	}
+
+	sub, err := c.kv.Watch(key)
+	if err != nil {
+		return nil, err
+	}
+
+	ch := make(chan nats.KeyValueEntry)
+	go func() {
+		defer close(ch)
+		for {
+			select {
+			case e, ok := <-sub.Updates():
+				if !ok {
+					return
+				}
+				ch <- e
+			case <-ctx.Done():
+				_ = sub.Stop()
+				return
+			}
+		}
+	}()
+	return ch, nil
+}
 
 // ----------------------------------------------------------------------------
 // STREAMS & PUB/SUB
@@ -437,138 +438,180 @@ func (c *Client) GetJetstreamConn() nats.JetStreamContext {
 	return c.js
 }
 
-// func (c *Client) EnsureObjectStore(cfg *nats.ObjectStoreConfig) error {
-// 	if cfg.Bucket == "" {
-// 		return errors.newNATSClient("bucket name required")
-// 	}
-//
-// 	obj, err := c.js.CreateObjectStore(cfg)
-// 	if err != nil {
-// 		obj, err = c.js.ObjectStore(cfg.Bucket)
-// 	}
-// 	if err != nil {
-// 		return err
-// 	}
-//
-// 	c.obj = obj
-// 	return nil
-// }
-//
-// func (c *Client) PutFile(name string) (*nats.ObjectInfo, error) {
-// 	if c.obj == nil {
-// 		return nil, errors.newNATSClient("object store not initialised")
-// 	}
-// 	return c.obj.PutFile(name)
-// }
-//
-// func (c *Client) WatchObjects(ctx context.Context) (<-chan *nats.ObjectInfo, error) {
-// 	if c.obj == nil {
-// 		return nil, errors.newNATSClient("object store not initialised")
-// 	}
-// 	ch := make(chan *nats.ObjectInfo)
-// 	go func() {
-// 		defer close(ch)
-// 		ow, err := c.obj.Watch()
-// 		if err != nil {
-// 			return
-// 		}
-//
-// 		for update := range ow.Updates() {
-// 			select {
-// 			case ch <- update:
-// 			case <-ctx.Done():
-// 				return
-// 			}
-// 		}
-// 	}()
-// 	return ch, nil
-// }
-//
-// func (c *Client) EnsureKV(cfg nats.KeyValueConfig) error {
-// 	if cfg.Bucket == "" {
-// 		return errors.newNATSClient("bucket name required")
-// 	}
-//
-// 	kv, err := c.js.CreateKeyValue(&cfg)
-// 	if err != nil {
-// 		kv, err = c.js.KeyValue(cfg.Bucket)
-// 	}
-// 	if err != nil {
-// 		return err
-// 	}
-// 	c.kv = kv
-// 	return nil
-// }
-//
-// func (c *Client) KVPut(key string, value []byte) (uint64, error) {
-// 	if c.kv == nil {
-// 		return 0, errors.newNATSClient("kv store not initialised")
-// 	}
-// 	return c.kv.Put(key, value)
-// }
-//
-// func (c *Client) KVGet(key string) ([]byte, error) {
-// 	if c.kv == nil {
-// 		return nil, errors.newNATSClient("kv store not initialised")
-// 	}
-// 	e, err := c.kv.Get(key)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	return e.Value(), nil
-// }
-//
-// func (c *Client) WatchKV(ctx context.Context, key string) (<-chan nats.KeyValueEntry, error) {
-// 	if c.kv == nil {
-// 		return nil, errors.newNATSClient("kv store not initialised")
-// 	}
-//
-// 	sub, err := c.kv.Watch(key)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-//
-// 	ch := make(chan nats.KeyValueEntry)
-// 	go func() {
-// 		defer close(ch)
-// 		for {
-// 			select {
-// 			case e, ok := <-sub.Updates():
-// 				if !ok {
-// 					return
-// 				}
-// 				ch <- e
-// 			case <-ctx.Done():
-// 				if err := sub.Stop(); err != nil {
-// 					slog.Error("closing chan watch kv", slog.String("error", err.Error()))
-// 				}
-// 				return
-// 			}
-// 		}
-// 	}()
-// 	return ch, nil
-// }
-//
-// func (c *Client) EnsureStream(cfg nats.StreamConfig) error {
-// 	_, err := c.js.AddStream(&cfg)
-// 	if errors.Is(err, nats.ErrStreamNameAlreadyInUse) {
-// 		return nil
-// 	}
-// 	return err
-// }
-//
-// func (c *Client) Publish(subj string, data []byte) (nats.PubAckFuture, error) {
-// 	return c.js.PublishAsync(subj, data)
-// }
-//
-// func (c *Client) Subscribe(subj string, cb nats.MsgHandler, opts ...nats.SubOpt) (*nats.Subscription, error) {
-// 	return c.js.Subscribe(subj, cb, opts...)
-// }
-//
-// func (c *Client) Request(subj string, data []byte, timeout time.Duration) (*nats.Msg, error) {
-// 	return c.nc.Request(subj, data, timeout)
-// }
-//
-// func (c *Client) Reply(subj string, handler nats.MsgHandler) (*nats.Subscription, error) {
-// 	return c.nc.Subscribe(subj, handler)
-// }
+func (c *Client) EnsureObjectStore(cfg *nats.ObjectStoreConfig) error {
+	if cfg.Bucket == "" {
+		return errors.newNATSClient("bucket name required")
+	}
+
+	obj, err := c.js.CreateObjectStore(cfg)
+	if err != nil {
+		obj, err = c.js.ObjectStore(cfg.Bucket)
+	}
+	if err != nil {
+		return err
+	}
+
+	c.obj = obj
+	return nil
+}
+
+func (c *Client) PutFile(name string) (*nats.ObjectInfo, error) {
+	if c.obj == nil {
+		return nil, errors.newNATSClient("object store not initialised")
+	}
+	return c.obj.PutFile(name)
+}
+
+func (c *Client) WatchObjects(ctx context.Context) (<-chan *nats.ObjectInfo, error) {
+	if c.obj == nil {
+		return nil, errors.newNATSClient("object store not initialised")
+	}
+	ch := make(chan *nats.ObjectInfo)
+	go func() {
+		defer close(ch)
+		ow, err := c.obj.Watch()
+		if err != nil {
+			return
+		}
+
+		for update := range ow.Updates() {
+			select {
+			case ch <- update:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return ch, nil
+}
+
+func (c *Client) EnsureKV(cfg nats.KeyValueConfig) error {
+	if cfg.Bucket == "" {
+		return errors.newNATSClient("bucket name required")
+	}
+
+	kv, err := c.js.CreateKeyValue(&cfg)
+	if err != nil {
+		kv, err = c.js.KeyValue(cfg.Bucket)
+	}
+	if err != nil {
+		return err
+	}
+	c.kv = kv
+	return nil
+}
+
+func (c *Client) KVPut(key string, value []byte) (uint64, error) {
+	if c.kv == nil {
+		return 0, errors.newNATSClient("kv store not initialised")
+	}
+	return c.kv.Put(key, value)
+}
+
+func (c *Client) KVGet(key string) ([]byte, error) {
+	if c.kv == nil {
+		return nil, errors.newNATSClient("kv store not initialised")
+	}
+	e, err := c.kv.Get(key)
+	if err != nil {
+		return nil, err
+	}
+	return e.Value(), nil
+}
+
+func (c *Client) WatchKV(ctx context.Context, key string) (<-chan nats.KeyValueEntry, error) {
+	if c.kv == nil {
+		return nil, errors.newNATSClient("kv store not initialised")
+	}
+
+	sub, err := c.kv.Watch(key)
+	if err != nil {
+		return nil, err
+	}
+
+	ch := make(chan nats.KeyValueEntry)
+	go func() {
+		defer close(ch)
+		for {
+			select {
+			case e, ok := <-sub.Updates():
+				if !ok {
+					return
+				}
+				ch <- e
+			case <-ctx.Done():
+				if err := sub.Stop(); err != nil {
+					slog.Error("closing chan watch kv", slog.String("error", err.Error()))
+				}
+				return
+			}
+		}
+	}()
+	return ch, nil
+}
+
+// SafeWrite tries to write data into NATS KV with CAS retry logic.
+func SafeWrite(kv nats.KeyValue, key string, modifyFn func(current []byte) ([]byte, error)) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		entry, err := kv.Get(key)
+		switch {
+		case errors.Is(err, nats.ErrKeyNotFound):
+			newData, modErr := modifyFn(nil)
+			if modErr != nil {
+				return modErr
+			}
+			_, err = kv.Create(key, newData)
+			if err == nil {
+				return nil
+			}
+			if errors.Is(err, nats.ErrKeyExists) {
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
+			return fmt.Errorf("failed to create key %q: %w", key, err)
+
+		case err != nil:
+			return fmt.Errorf("failed to get key %q: %w", key, err)
+		}
+
+		newData, modErr := modifyFn(entry.Value())
+		if modErr != nil {
+			return modErr
+		}
+
+		if _, err = kv.Update(key, newData, entry.Revision()); err == nil {
+			return nil
+		}
+		if errors.Is(err, nats.ErrKeyExists) {
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		return fmt.Errorf("failed to update key %q: %w", key, err)
+	}
+	return fmt.Errorf("max retries reached for key %q", key)
+}
+
+// WatchAndSync watches a KV bucket prefix and runs syncFn on each update. Cancellable with ctx.
+func WatchAndSync(ctx context.Context, kv nats.KeyValue, prefix string, syncFn func(key string, val []byte)) error {
+	watcher, err := kv.Watch(fmt.Sprintf("%s>", prefix))
+	if err != nil {
+		return fmt.Errorf("unable to start KV watch: %w", err)
+	}
+
+	go func() {
+		defer watcher.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case update, ok := <-watcher.Updates():
+				if !ok || update == nil || update.Value() == nil || update.Operation() == nats.KeyValueDelete {
+					continue
+				}
+				syncFn(update.Key(), update.Value())
+			}
+		}
+	}()
+
+	return nil
+}
