@@ -9,7 +9,6 @@ import (
 type File struct {
 	client *sftp.Client
 	fd     *sftp.File
-	hfs    os.File
 }
 
 func FileOpen(s *sftp.Client, name string) (*File, error) {
@@ -17,6 +16,7 @@ func FileOpen(s *sftp.Client, name string) (*File, error) {
 	if err != nil {
 		return &File{}, err
 	}
+
 	return &File{fd: fd, client: s}, nil
 }
 
@@ -25,6 +25,7 @@ func FileCreate(s *sftp.Client, name string) (*File, error) {
 	if err != nil {
 		return &File{}, err
 	}
+
 	return &File{fd: fd, client: s}, nil
 }
 
@@ -61,11 +62,13 @@ func (f *File) Readdir(count int) (res []os.FileInfo, err error) {
 	if err != nil {
 		return
 	}
+
 	if count > 0 {
 		if len(res) > count {
 			res = res[:count]
 		}
 	}
+
 	return
 }
 
@@ -74,9 +77,11 @@ func (f *File) Readdirnames(n int) (names []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+
 	for _, v := range data {
 		names = append(names, v.Name())
 	}
+
 	return
 }
 

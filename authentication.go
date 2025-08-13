@@ -1,4 +1,4 @@
-package nats
+package natsprovider
 
 import (
 	"crypto/aes"
@@ -31,7 +31,11 @@ func (u *ServiceConfig) Bytes() []byte {
 	u.CreateAt = time.Now()
 	u.UpdateAt = time.Now()
 
-	data, _ := json.Marshal(u)
+	data, err := json.Marshal(u)
+	if err != nil {
+		return nil
+	}
+
 	return data
 }
 
@@ -79,12 +83,14 @@ func (a *Authentication) GetKey() string {
 
 func (a *Authentication) Exists(client *Client) bool {
 	var err error
+
 	a.kv, err = client.js.KeyValue("bootstrap")
 	if err != nil {
 		return false
 	}
 
 	_, err = a.kv.Get(a.key)
+
 	return !errors.Is(err, nats.ErrKeyNotFound)
 }
 
@@ -114,6 +120,7 @@ func (a *Authentication) RotatePassword(pass string) error {
 	}
 
 	_, err = a.kv.Update(a.key, encoded, revision)
+
 	return err
 }
 
@@ -140,6 +147,7 @@ func (a *Authentication) Update(cfg *ServiceConfig, revision uint64) error {
 	}
 
 	_, err = a.kv.Update(a.key, encoded, revision)
+
 	return err
 }
 
@@ -164,6 +172,7 @@ func (a *Authentication) Save(plaintext []byte) error {
 		if err != nil {
 			return fmt.Errorf("parse failed: %w", err)
 		}
+
 		revision = entry.Revision()
 	}
 
@@ -185,6 +194,7 @@ func (a *Authentication) Save(plaintext []byte) error {
 	} else {
 		_, err = a.kv.Put(a.key, encoded)
 	}
+
 	return err
 }
 
@@ -198,6 +208,7 @@ func (a *Authentication) Load() (*ServiceConfig, uint64, error) {
 		if errors.Is(err, nats.ErrKeyNotFound) {
 			return nil, 0, fmt.Errorf("clave %s no encontrada en KV", a.key)
 		}
+
 		return nil, 0, fmt.Errorf("error al acceder a KV: %w", err)
 	}
 
@@ -263,6 +274,7 @@ func (a *Authentication) UpdateForceNewSalt(cfg *ServiceConfig) error {
 	}
 
 	_, err = a.kv.Put(a.key, encoded)
+
 	return err
 }
 
@@ -294,6 +306,7 @@ func (a *Authentication) RotateIfOlderThan(d time.Duration) (bool, error) {
 	}
 
 	_, err = a.kv.Put(a.key, encoded)
+
 	return true, err
 }
 

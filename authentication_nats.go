@@ -7,20 +7,24 @@ func NewNATSProviderWithAuth(url, username, password, kvStoreName, objStoreName,
 	if err != nil {
 		return nil, err
 	}
+
 	js, err := nc.JetStream()
 	if err != nil {
 		return nil, err
 	}
 
 	core := &coreProvider{nc: nc}
+
 	kv, err := NewKeyValueProvider(js, kvStoreName)
 	if err != nil {
 		return nil, err
 	}
+
 	objStore, err := NewObjectStoreProvider(js, objStoreName)
 	if err != nil {
 		return nil, err
 	}
+
 	stream := NewStreamProvider(js)
 	// config := NewConfigProvider(kv)
 

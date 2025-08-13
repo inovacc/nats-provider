@@ -1,4 +1,4 @@
-package nats
+package natsprovider
 
 const (
 	bootstrapSeed = "SUADZPS53X6CR46BXATYAKDFPFYTWGGPVIJHJ6HEQXPCG6INHY7T3ED4EW"

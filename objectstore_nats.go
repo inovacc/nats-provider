@@ -21,9 +21,11 @@ func NewObjectStoreProvider(js nats.JetStreamContext, storeName string) (ObjectS
 			Bucket: storeName,
 		})
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	return &objectStoreProvider{
 		store:     store,
 		storeName: storeName,
@@ -44,6 +46,7 @@ func (o *objectStoreProvider) GetObject(name string) ([]byte, error) {
 			log.Printf("Error closing object reader: %v", err)
 		}
 	}(reader)
+
 	return io.ReadAll(reader)
 }
 
@@ -53,14 +56,17 @@ func (o *objectStoreProvider) DeleteObject(name string) error {
 
 func (o *objectStoreProvider) ListObjects() ([]string, error) {
 	var names []string
+
 	objects, err := o.store.List()
 	if err != nil {
 		return nil, err
 	}
+
 	for idx := range objects {
 		if objects[idx] != nil {
 			names = append(names, objects[idx].Name)
 		}
 	}
+
 	return names, nil
 }

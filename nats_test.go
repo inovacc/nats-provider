@@ -1,10 +1,10 @@
-package nats
+package natsprovider
 
 import (
 	"testing"
 	"time"
 
-	"github.com/inovacc/nats-provider/pkg/testutils"
+	"github.com/inovacc/nats-provider/testutils"
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/require"
 )

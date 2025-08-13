@@ -22,9 +22,11 @@ func NewKeyValueProvider(js nats.JetStreamContext, storeName string) (KeyValuePr
 			Bucket: storeName,
 		})
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	return &kvProvider{
 		js:        js,
 		store:     store,
@@ -38,6 +40,7 @@ func (kv *kvProvider) Get(key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	return string(e.Value()), nil
 }
 
@@ -55,6 +58,7 @@ func (kv *kvProvider) List() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return keys, nil
 }
 
@@ -64,8 +68,10 @@ func (kv *kvProvider) Exists(key string) (bool, error) {
 		if errors.Is(err, nats.ErrKeyNotFound) {
 			return false, nil
 		}
+
 		return false, err
 	}
+
 	return true, nil
 }
 
@@ -81,6 +87,7 @@ func (kv *kvProvider) Create() error {
 	_, err := kv.js.CreateKeyValue(&nats.KeyValueConfig{
 		Bucket: kv.storeName,
 	})
+
 	return err
 }
 
@@ -121,9 +128,12 @@ func (kv *kvProvider) Watch(key string, callback func(string, string)) error {
 func (kv *kvProvider) Unwatch(key string) error {
 	kv.lock.Lock()
 	defer kv.lock.Unlock()
+
 	if w, ok := kv.watchers[key]; ok {
-		w.Stop()
+		_ = w.Stop()
+
 		delete(kv.watchers, key)
 	}
+
 	return nil
 }

@@ -36,6 +36,7 @@ func TestMain(m *testing.M) {
 		nc.Close()
 		log.Fatal(err)
 	}
+
 	stream := ""
 	subject := ""
 

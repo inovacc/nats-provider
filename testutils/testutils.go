@@ -106,6 +106,7 @@ Stack Statistics:
 
 		// Guardar perfiles pprof estándar
 		heapFile, _ := os.Create(filepath.Join(outputDir, fmt.Sprintf("%s_heap.prof", testName)))
+
 		_ = pprof.WriteHeapProfile(heapFile)
 		if err := heapFile.Close(); err != nil {
 			return
@@ -116,6 +117,7 @@ Stack Statistics:
 		if err := pprof.Lookup("goroutine").WriteTo(goroutineFile, 0); err != nil {
 			return
 		}
+
 		if err := goroutineFile.Close(); err != nil {
 			return
 		}
@@ -125,6 +127,7 @@ Stack Statistics:
 		if err := pprof.Lookup("allocs").WriteTo(allocsFile, 0); err != nil {
 			return
 		}
+
 		if err := allocsFile.Close(); err != nil {
 			return
 		}
@@ -138,8 +141,10 @@ Stack Statistics:
 		if err := pprof.StartCPUProfile(fCPU); err != nil {
 			return
 		}
+
 		defer func() {
 			pprof.StopCPUProfile()
+
 			if err := fCPU.Close(); err != nil {
 				return
 			}
@@ -156,6 +161,7 @@ Stack Statistics:
 					t.Fatalf("could not close memory profile: %v", err)
 				}
 			}(fMem)
+
 			_ = pprof.WriteHeapProfile(fMem)
 		}()
 	}

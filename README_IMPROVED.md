@@ -8,7 +8,8 @@ A comprehensive Go library that provides a unified interface for interacting wit
 
 ## Overview
 
-NATS Provider is a Go library that simplifies working with NATS and JetStream by providing a unified, easy-to-use interface. It abstracts away the complexity of the underlying NATS client and provides specialized providers for different NATS features:
+NATS Provider is a Go library that simplifies working with NATS and JetStream by providing a unified, easy-to-use interface. It abstracts away the complexity of the underlying NATS client and provides
+specialized providers for different NATS features:
 
 - **Core Messaging**: Publish/subscribe and request/reply patterns
 - **Key-Value Store**: Simple key-value operations with watch capability
@@ -40,35 +41,35 @@ go get github.com/inovacc/nats-provider
 package main
 
 import (
-    "fmt"
-    "log"
+  "fmt"
+  "log"
 
-    "github.com/inovacc/nats-provider"
+  "github.com/inovacc/nats-provider"
 )
 
 func main() {
-    // Create a new NATS provider
-    provider, err := natsprovider.NewNATSProvider("nats://localhost:4222")
-    if err != nil {
-        log.Fatalf("Failed to create NATS provider: %v", err)
-    }
+  // Create a new NATS provider
+  provider, err := natsprovider.NewNATSProvider("nats://localhost:4222")
+  if err != nil {
+    log.Fatalf("Failed to create NATS provider: %v", err)
+  }
 
-    // Publish a message
-    err = provider.Core().Publish("greetings", []byte("Hello, World!"), nil)
-    if err != nil {
-        log.Fatalf("Failed to publish message: %v", err)
-    }
+  // Publish a message
+  err = provider.Core().Publish("greetings", []byte("Hello, World!"), nil)
+  if err != nil {
+    log.Fatalf("Failed to publish message: %v", err)
+  }
 
-    // Subscribe to messages
-    _, err = provider.Core().Subscribe("greetings", func(msg *natsprovider.Message) {
-        fmt.Printf("Received: %s\n", string(msg.Data))
-    })
-    if err != nil {
-        log.Fatalf("Failed to subscribe: %v", err)
-    }
+  // Subscribe to messages
+  _, err = provider.Core().Subscribe("greetings", func(msg *natsprovider.Message) {
+    fmt.Printf("Received: %s\n", string(msg.Data))
+  })
+  if err != nil {
+    log.Fatalf("Failed to subscribe: %v", err)
+  }
 
-    // Keep the application running
-    select {}
+  // Keep the application running
+  select {}
 }
 ```
 
@@ -78,28 +79,28 @@ func main() {
 // Get a key-value provider
 kv, err := provider.KeyValue()
 if err != nil {
-    log.Fatalf("Failed to get KV provider: %v", err)
+log.Fatalf("Failed to get KV provider: %v", err)
 }
 
 // Set a value
 err = kv.Set("config.timeout", "5000")
 if err != nil {
-    log.Fatalf("Failed to set value: %v", err)
+log.Fatalf("Failed to set value: %v", err)
 }
 
 // Get a value
 value, err := kv.Get("config.timeout")
 if err != nil {
-    log.Fatalf("Failed to get value: %v", err)
+log.Fatalf("Failed to get value: %v", err)
 }
 fmt.Printf("Timeout: %s\n", value)
 
 // Watch for changes
-err = kv.Watch("config.*", func(key, value string) {
-    fmt.Printf("Config changed: %s = %s\n", key, value)
+err = kv.Watch("config.*", func (key, value string) {
+fmt.Printf("Config changed: %s = %s\n", key, value)
 })
 if err != nil {
-    log.Fatalf("Failed to watch: %v", err)
+log.Fatalf("Failed to watch: %v", err)
 }
 ```
 
@@ -109,20 +110,20 @@ if err != nil {
 // Get an object store provider
 objStore, err := provider.ObjectStore()
 if err != nil {
-    log.Fatalf("Failed to get object store provider: %v", err)
+log.Fatalf("Failed to get object store provider: %v", err)
 }
 
 // Store an object
 data := []byte("This is a test object")
 _, err = objStore.PutObject("test.txt", data)
 if err != nil {
-    log.Fatalf("Failed to store object: %v", err)
+log.Fatalf("Failed to store object: %v", err)
 }
 
 // Retrieve an object
 retrievedData, err := objStore.GetObject("test.txt")
 if err != nil {
-    log.Fatalf("Failed to retrieve object: %v", err)
+log.Fatalf("Failed to retrieve object: %v", err)
 }
 fmt.Printf("Retrieved: %s\n", string(retrievedData))
 ```
@@ -142,10 +143,10 @@ provider, err := natsprovider.NewNATSProvider("nats://username:password@localhos
 ```go
 // Using the pkg/nats implementation
 cfg := nats.Config{
-    URL:      "nats://localhost:4222",
-    Name:     "my-client",
-    NKeySeed: "SUAABCDEFGHIJKLMNOPQRSTUVWXYZ",
-    Timeout:  5 * time.Second,
+URL:      "nats://localhost:4222",
+Name:     "my-client",
+NKeySeed: "SUAABCDEFGHIJKLMNOPQRSTUVWXYZ",
+Timeout:  5 * time.Second,
 }
 
 client, err := nats.InitializeTenantClient(cfg, "username", "password")
@@ -178,12 +179,12 @@ The library supports various configuration options:
 ```go
 // Using the pkg/nats implementation
 cfg := nats.Config{
-    URL:      "nats://localhost:4222", // NATS server URL
-    Name:     "my-client",             // Client name
-    NKeySeed: "...",                   // NKey seed for authentication
-    Timeout:  5 * time.Second,         // Connection timeout
-    Username: "user",                  // Username for authentication
-    Password: "pass",                  // Password for authentication
+URL:      "nats://localhost:4222", // NATS server URL
+Name:     "my-client",             // Client name
+NKeySeed: "...", // NKey seed for authentication
+Timeout:  5 * time.Second,         // Connection timeout
+Username: "user",                  // Username for authentication
+Password: "pass", // Password for authentication
 }
 ```
 
@@ -195,12 +196,12 @@ The library includes utilities for testing with NATS:
 import "github.com/inovacc/nats-provider/pkg/testutils"
 
 func TestWithNATS(t *testing.T) {
-    // Start a NATS server for testing
-    natsContainer := testutils.StartNATSServer(t)
-    
-    // Use the NATS URL in your tests
-    provider, err := natsprovider.NewNATSProvider(natsContainer.URL)
-    // ...
+// Start a NATS server for testing
+natsContainer := testutils.StartNATSServer(t)
+
+// Use the NATS URL in your tests
+provider, err := natsprovider.NewNATSProvider(natsContainer.URL)
+// ...
 }
 ```
 

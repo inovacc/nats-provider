@@ -20,6 +20,7 @@ func (s *streamProvider) CreateStream(name string, subjects []string) error {
 		Subjects: subjects,
 		Storage:  nats.FileStorage,
 	})
+
 	return err
 }
 
@@ -32,7 +33,9 @@ func (s *streamProvider) PublishToStream(stream string, subject string, msg []by
 	for k, v := range headers {
 		m.Header.Set(k, v)
 	}
+
 	_, err := s.js.PublishMsg(m)
+
 	return err
 }
 
@@ -48,6 +51,7 @@ func (s *streamProvider) SubscribeToStream(stream string, durableName string, ha
 			if err != nil {
 				continue
 			}
+
 			for _, m := range msgs {
 				handler(&Message{
 					Subject: m.Subject,
@@ -55,7 +59,7 @@ func (s *streamProvider) SubscribeToStream(stream string, durableName string, ha
 					Data:    m.Data,
 					Headers: utils.HeaderMap(m.Header),
 				})
-				m.Ack()
+				_ = m.Ack()
 			}
 		}
 	}()
@@ -68,6 +72,7 @@ func (s *streamProvider) CreateMirrorStream(name, sourceStream string) error {
 		Name:   name,
 		Mirror: &nats.StreamSource{Name: sourceStream},
 	})
+
 	return err
 }
 
@@ -76,5 +81,6 @@ func (s *streamProvider) CreateSourceStream(name string, sourceSubject string) e
 		Name:     name,
 		Subjects: []string{sourceSubject},
 	})
+
 	return err
 }

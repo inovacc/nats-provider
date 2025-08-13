@@ -1,4 +1,4 @@
-package nats
+package natsprovider
 
 import (
 	"context"
@@ -44,42 +44,53 @@ type Client struct {
 	objMap        map[string]nats.ObjectStore
 }
 
+// NOTE: if you rely on a default seed elsewhere, define bootstrapSeed there and pass it in cfg.
+// Keeping this fallback for backwards-compat, but you may remove it if undesired.
 func newNATSClient(cfg Config) (*Client, error) {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 5 * time.Second
 	}
 
+	// If using NKey auth, parse the seed (decorated or raw). If empty, this will fail unless you use other opts.
 	if cfg.NKeySeed == "" {
-		cfg.NKeySeed = bootstrapSeed
-	}
-
-	kp, err := nkeys.ParseDecoratedNKey([]byte(cfg.NKeySeed))
-	if err != nil {
-		return nil, errors.New("")
-	}
-	defer kp.Wipe()
-
-	cfg.NKeySeed = ""
-
-	pub, err := kp.PublicKey()
-	if err != nil {
-		return nil, err
-	}
-
-	if !nkeys.IsValidPublicUserKey(pub) {
-		return nil, errors.New("nats: Not a valid nkey user seed")
+		cfg.NKeySeed = bootstrapSeed // uncomment if you keep a package-level default
 	}
 
 	var opts []nats.Option
 
-	opts = append(opts, nats.Nkey(pub, func(nonce []byte) ([]byte, error) { return kp.Sign(nonce) }))
+	if cfg.NKeySeed != "" {
+		kp, err := nkeys.ParseDecoratedNKey([]byte(cfg.NKeySeed))
+		if err != nil {
+			return nil, fmt.Errorf("invalid nkey seed: %w", err)
+		}
+		defer kp.Wipe()
 
+		cfg.NKeySeed = ""
+
+		pub, err := kp.PublicKey()
+		if err != nil {
+			return nil, err
+		}
+
+		if !nkeys.IsValidPublicUserKey(pub) {
+			return nil, errors.New("nats: not a valid nkey user seed")
+		}
+
+		opts = append(opts, nats.Nkey(pub, func(nonce []byte) ([]byte, error) { return kp.Sign(nonce) }))
+	}
+
+	// Basic TLS heuristic if using tls://
 	if strings.Contains(cfg.URL, "tls://") {
 		opts = append(opts, nats.Secure(&tls.Config{MinVersion: tls.VersionTLS12}))
 	}
 
-	opts = append(opts, nats.Name(cfg.Name))
-	opts = append(opts, nats.Timeout(cfg.Timeout*time.Second))
+	if cfg.Name != "" {
+		opts = append(opts, nats.Name(cfg.Name))
+	}
+
+	if cfg.Timeout > 0 {
+		opts = append(opts, nats.Timeout(cfg.Timeout)) // cfg.Timeout is already a Duration
+	}
 
 	nc, err := nats.Connect(cfg.URL, opts...)
 	if err != nil {
@@ -89,6 +100,8 @@ func newNATSClient(cfg Config) (*Client, error) {
 	js, err := nc.JetStream()
 	if err != nil {
 		_ = nc.Drain()
+		nc.Close()
+
 		return nil, err
 	}
 
@@ -100,17 +113,22 @@ func newNATSClient(cfg Config) (*Client, error) {
 	}, nil
 }
 
+// InitializeTenantClient establishes a bootstrap connection, loads tenant credentials, then connects to the tenant NATS.
+// It also validates auth existence in bootstrap and tenant, and attempts to Update the auth record.
 func InitializeTenantClient(cfg Config, user, pass string) (*Client, error) {
 	bootstrap, err := newNATSClient(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to bootstrap: %w", err)
 	}
+	// Ensure cleanup on all paths after this point.
+	defer func() {
+		// If we return early (error before success), make sure bootstrap is closed.
+		// If we succeed and already closed it, Close() is idempotent after Drain().
+		_ = bootstrap.Close()
+	}()
 
 	auth, err := newAuthentication(user, pass)
 	if err != nil {
-		if err := bootstrap.Close(); err != nil {
-			return nil, err
-		}
 		return nil, fmt.Errorf("failed to create auth: %w", err)
 	}
 
@@ -120,14 +138,12 @@ func InitializeTenantClient(cfg Config, user, pass string) (*Client, error) {
 
 	tenantCfg, revision, err := auth.Load()
 	if err != nil {
-		if err := bootstrap.Close(); err != nil {
-			return nil, err
-		}
 		return nil, fmt.Errorf("failed to load tenant config: %w", err)
 	}
 
+	// Close bootstrap before connecting to tenant to avoid leaking connections.
 	if err := bootstrap.Close(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("closing bootstrap: %w", err)
 	}
 
 	tenantClient, err := newNATSClient(Config{
@@ -142,22 +158,19 @@ func InitializeTenantClient(cfg Config, user, pass string) (*Client, error) {
 
 	auth, err = newAuthentication(user, pass)
 	if err != nil {
-		if err := tenantClient.Close(); err != nil {
-			return nil, err
-		}
+		_ = tenantClient.Close()
 		return nil, fmt.Errorf("failed to create auth: %w", err)
 	}
 
 	if !auth.Exists(tenantClient) {
+		_ = tenantClient.Close()
 		return nil, fmt.Errorf("client not found")
 	}
 
 	tenantClient.authenticated = true
 
 	if err := auth.Update(tenantCfg, revision); err != nil {
-		if err := tenantClient.Close(); err != nil {
-			return nil, err
-		}
+		_ = tenantClient.Close()
 		return nil, fmt.Errorf("failed to update auth: %w", err)
 	}
 
@@ -165,18 +178,26 @@ func InitializeTenantClient(cfg Config, user, pass string) (*Client, error) {
 }
 
 func (c *Client) Close() error {
+	if c.nc == nil {
+		return nil
+	}
+
 	if err := c.nc.Drain(); err != nil {
+		c.nc.Close()
+
 		return err
 	}
+
 	c.nc.Close()
+
 	return nil
 }
 
 // ----------------------------------------------------------------------------
-// OBJECT STORE
+// OBJECT STORE (multi-bucket via objMap)
 // ----------------------------------------------------------------------------
 
-// EnsureObjectStore crea (o abre) un bucket ObjectStore.
+// EnsureObjectStore creates (or opens) an ObjectStore bucket and caches it in objMap.
 func (c *Client) EnsureObjectStore(cfg *nats.ObjectStoreConfig) error {
 	if !c.authenticated {
 		return errors.New("not authenticated")
@@ -187,7 +208,7 @@ func (c *Client) EnsureObjectStore(cfg *nats.ObjectStoreConfig) error {
 	}
 
 	if cfg.TTL == 0 {
-		cfg.TTL = time.Hour * 24 * 30 * 6
+		cfg.TTL = 6 * 30 * 24 * time.Hour // ~6 months default
 	}
 
 	obj, err := c.js.CreateObjectStore(cfg)
@@ -204,8 +225,13 @@ func (c *Client) EnsureObjectStore(cfg *nats.ObjectStoreConfig) error {
 	return nil
 }
 
-// SaveUploadedFile uploads the form file to a specific dst.
+// SaveUploadedFile uploads the form file to a specific dst in the given bucket.
 func (c *Client) SaveUploadedFile(bucket string, file *multipart.FileHeader, dst string) error {
+	obj := c.objMap[bucket]
+	if obj == nil {
+		return errors.New("object store not initialised")
+	}
+
 	src, err := file.Open()
 	if err != nil {
 		return err
@@ -216,56 +242,69 @@ func (c *Client) SaveUploadedFile(bucket string, file *multipart.FileHeader, dst
 		}
 	}(src)
 
-	_, err = c.objMap[bucket].Put(&nats.ObjectMeta{Name: dst}, src)
+	_, err = obj.Put(&nats.ObjectMeta{Name: dst}, src)
+
 	return err
 }
 
-func (c *Client) ObjectInfo(bucket string, filename string) (*nats.ObjectInfo, error) {
-	if c.objMap[bucket] == nil {
+func (c *Client) ObjectInfo(bucket, filename string) (*nats.ObjectInfo, error) {
+	obj := c.objMap[bucket]
+	if obj == nil {
 		return nil, errors.New("object store not initialised")
 	}
-	return c.objMap[bucket].GetInfo(filename)
+
+	return obj.GetInfo(filename)
 }
 
 func (c *Client) GetFile(bucket, name, file string) error {
-	if c.objMap[bucket] == nil {
+	obj := c.objMap[bucket]
+	if obj == nil {
 		return errors.New("object store not initialised")
 	}
-	return c.objMap[bucket].GetFile(name, file)
+
+	return obj.GetFile(name, file)
 }
 
 func (c *Client) GetBytes(bucket, name string) ([]byte, error) {
-	if c.objMap[bucket] == nil {
+	obj := c.objMap[bucket]
+	if obj == nil {
 		return nil, errors.New("object store not initialised")
 	}
-	return c.objMap[bucket].GetBytes(name)
+
+	return obj.GetBytes(name)
 }
 
-// Put sube datos desde un io.Reader (no necesita archivo temporal).
-func (c *Client) Put(bucket string, obj *nats.ObjectMeta, r io.Reader) (*nats.ObjectInfo, error) {
-	if c.objMap[bucket] == nil {
+// Put uploads from an io.Reader (no temp file needed).
+func (c *Client) Put(bucket string, meta *nats.ObjectMeta, r io.Reader) (*nats.ObjectInfo, error) {
+	obj := c.objMap[bucket]
+	if obj == nil {
 		return nil, errors.New("object store not initialised")
 	}
-	return c.objMap[bucket].Put(obj, r)
+
+	return obj.Put(meta, r)
 }
 
-// PutFile helper conveniente (mantiene compatibilidad anterior).
+// PutFile convenience helper (kept for backwards compatibility).
 func (c *Client) PutFile(bucket, path string) (*nats.ObjectInfo, error) {
-	if c.objMap[bucket] == nil {
+	obj := c.objMap[bucket]
+	if obj == nil {
 		return nil, errors.New("object store not initialised")
 	}
-	return c.objMap[bucket].PutFile(path)
+
+	return obj.PutFile(path)
 }
 
-// Get obtiene un objeto y devuelve un reader.
+// Get returns a reader for the object contents.
 func (c *Client) Get(bucket, name string) (io.ReadCloser, error) {
-	if c.objMap[bucket] == nil {
+	obj := c.objMap[bucket]
+	if obj == nil {
 		return nil, errors.New("object store not initialised")
 	}
-	return c.objMap[bucket].Get(name)
+
+	return obj.Get(name)
 }
 
-// GetToWriter escribe el objeto en w.
+// GetToWriter writes the object to w.
 func (c *Client) GetToWriter(bucket, name string, w io.Writer) error {
 	rc, err := c.Get(bucket, name)
 	if err != nil {
@@ -273,44 +312,51 @@ func (c *Client) GetToWriter(bucket, name string, w io.Writer) error {
 	}
 	defer func(rc io.ReadCloser) {
 		if err := rc.Close(); err != nil {
-			slog.Error("closing reader", slog.String("error", err.Error()))
+			slog.Error("closing object reader", slog.String("error", err.Error()))
 		}
 	}(rc)
+
 	_, err = io.Copy(w, rc)
+
 	return err
 }
 
-// WatchObjects emite metadatos de cambios hasta que ctx se cancele.
-func (c *Client) WatchObjects(ctx context.Context) (<-chan *nats.ObjectInfo, error) {
-	if c.obj == nil {
-		return nil, errors.newNATSClient("object store not initialised")
+// WatchObjects streams object metadata updates for a specific bucket until ctx is cancelled.
+func (c *Client) WatchObjects(ctx context.Context, bucket string) (<-chan *nats.ObjectInfo, error) {
+	obj := c.objMap[bucket]
+	if obj == nil {
+		return nil, errors.New("object store not initialised")
 	}
 
-	ow, err := c.obj.Watch()
+	ow, err := obj.Watch()
 	if err != nil {
 		return nil, err
 	}
 
 	ch := make(chan *nats.ObjectInfo)
+
 	go func() {
 		defer close(ch)
+
 		for {
 			select {
 			case upd, ok := <-ow.Updates():
 				if !ok {
 					return
 				}
+
 				ch <- upd
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
+
 	return ch, nil
 }
 
 // ----------------------------------------------------------------------------
-// KEY–VALUE STORE
+// KEY–VALUE STORE (multi-bucket via kvMap)
 // ----------------------------------------------------------------------------
 
 func (c *Client) EnsureKV(cfg *nats.KeyValueConfig) error {
@@ -318,18 +364,19 @@ func (c *Client) EnsureKV(cfg *nats.KeyValueConfig) error {
 		return errors.New("not authenticated")
 	}
 
-	if cfg.Bucket == "" {
+	if cfg == nil || cfg.Bucket == "" {
 		return errors.New("bucket name required")
 	}
 
 	if cfg.TTL == 0 {
-		cfg.TTL = time.Hour * 24 * 30 * 12
+		cfg.TTL = 12 * 30 * 24 * time.Hour // ~12 months default
 	}
 
 	kv, err := c.js.KeyValue(cfg.Bucket)
 	if err != nil && errors.Is(err, nats.ErrBucketNotFound) {
 		kv, err = c.js.CreateKeyValue(cfg)
 	}
+
 	if err != nil {
 		return err
 	}
@@ -340,50 +387,60 @@ func (c *Client) EnsureKV(cfg *nats.KeyValueConfig) error {
 }
 
 func (c *Client) KVPut(bucket, key string, value []byte) (uint64, error) {
-	if c.kvMap[bucket] == nil {
+	kv := c.kvMap[bucket]
+	if kv == nil {
 		return 0, errors.New("kv store not initialised")
 	}
-	return c.kvMap[bucket].Put(key, value)
+
+	return kv.Put(key, value)
 }
 
 func (c *Client) KVUpdate(bucket, key string, value []byte, rev uint64) (uint64, error) {
-	if c.kvMap[bucket] == nil {
+	kv := c.kvMap[bucket]
+	if kv == nil {
 		return 0, errors.New("kv store not initialised")
 	}
-	return c.kvMap[bucket].Update(key, value, rev)
+
+	return kv.Update(key, value, rev)
 }
 
 func (c *Client) KVGet(bucket, key string) ([]byte, error) {
-	if c.kvMap[bucket] == nil {
+	kv := c.kvMap[bucket]
+	if kv == nil {
 		return nil, errors.New("kv store not initialised")
 	}
 
-	e, err := c.kvMap[bucket].Get(key)
+	e, err := kv.Get(key)
 	if err != nil {
 		return nil, err
 	}
+
 	return e.Value(), nil
 }
 
-func (c *Client) WatchKV(ctx context.Context, key string) (<-chan nats.KeyValueEntry, error) {
-	if c.kv == nil {
-		return nil, errors.newNATSClient("kv store not initialised")
+func (c *Client) WatchKV(ctx context.Context, bucket, key string) (<-chan nats.KeyValueEntry, error) {
+	kv := c.kvMap[bucket]
+	if kv == nil {
+		return nil, errors.New("kv store not initialised")
 	}
 
-	sub, err := c.kv.Watch(key)
+	sub, err := kv.Watch(key)
 	if err != nil {
 		return nil, err
 	}
 
 	ch := make(chan nats.KeyValueEntry)
+
 	go func() {
 		defer close(ch)
+
 		for {
 			select {
 			case e, ok := <-sub.Updates():
 				if !ok {
 					return
 				}
+
 				ch <- e
 			case <-ctx.Done():
 				_ = sub.Stop()
@@ -391,6 +448,7 @@ func (c *Client) WatchKV(ctx context.Context, key string) (<-chan nats.KeyValueE
 			}
 		}
 	}()
+
 	return ch, nil
 }
 
@@ -403,10 +461,15 @@ func (c *Client) EnsureStream(cfg *nats.StreamConfig) error {
 		return errors.New("not authenticated")
 	}
 
+	if cfg == nil || cfg.Name == "" {
+		return errors.New("stream name required")
+	}
+
 	_, err := c.js.AddStream(cfg)
 	if errors.Is(err, nats.ErrStreamNameAlreadyInUse) {
 		return nil
 	}
+
 	return err
 }
 
@@ -438,117 +501,9 @@ func (c *Client) GetJetstreamConn() nats.JetStreamContext {
 	return c.js
 }
 
-func (c *Client) EnsureObjectStore(cfg *nats.ObjectStoreConfig) error {
-	if cfg.Bucket == "" {
-		return errors.newNATSClient("bucket name required")
-	}
-
-	obj, err := c.js.CreateObjectStore(cfg)
-	if err != nil {
-		obj, err = c.js.ObjectStore(cfg.Bucket)
-	}
-	if err != nil {
-		return err
-	}
-
-	c.obj = obj
-	return nil
-}
-
-func (c *Client) PutFile(name string) (*nats.ObjectInfo, error) {
-	if c.obj == nil {
-		return nil, errors.newNATSClient("object store not initialised")
-	}
-	return c.obj.PutFile(name)
-}
-
-func (c *Client) WatchObjects(ctx context.Context) (<-chan *nats.ObjectInfo, error) {
-	if c.obj == nil {
-		return nil, errors.newNATSClient("object store not initialised")
-	}
-	ch := make(chan *nats.ObjectInfo)
-	go func() {
-		defer close(ch)
-		ow, err := c.obj.Watch()
-		if err != nil {
-			return
-		}
-
-		for update := range ow.Updates() {
-			select {
-			case ch <- update:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return ch, nil
-}
-
-func (c *Client) EnsureKV(cfg nats.KeyValueConfig) error {
-	if cfg.Bucket == "" {
-		return errors.newNATSClient("bucket name required")
-	}
-
-	kv, err := c.js.CreateKeyValue(&cfg)
-	if err != nil {
-		kv, err = c.js.KeyValue(cfg.Bucket)
-	}
-	if err != nil {
-		return err
-	}
-	c.kv = kv
-	return nil
-}
-
-func (c *Client) KVPut(key string, value []byte) (uint64, error) {
-	if c.kv == nil {
-		return 0, errors.newNATSClient("kv store not initialised")
-	}
-	return c.kv.Put(key, value)
-}
-
-func (c *Client) KVGet(key string) ([]byte, error) {
-	if c.kv == nil {
-		return nil, errors.newNATSClient("kv store not initialised")
-	}
-	e, err := c.kv.Get(key)
-	if err != nil {
-		return nil, err
-	}
-	return e.Value(), nil
-}
-
-func (c *Client) WatchKV(ctx context.Context, key string) (<-chan nats.KeyValueEntry, error) {
-	if c.kv == nil {
-		return nil, errors.newNATSClient("kv store not initialised")
-	}
-
-	sub, err := c.kv.Watch(key)
-	if err != nil {
-		return nil, err
-	}
-
-	ch := make(chan nats.KeyValueEntry)
-	go func() {
-		defer close(ch)
-		for {
-			select {
-			case e, ok := <-sub.Updates():
-				if !ok {
-					return
-				}
-				ch <- e
-			case <-ctx.Done():
-				if err := sub.Stop(); err != nil {
-					slog.Error("closing chan watch kv", slog.String("error", err.Error()))
-				}
-				return
-			}
-		}
-	}()
-	return ch, nil
-}
+// ----------------------------------------------------------------------------
+// Helpers: CAS write + prefix watcher (bucket-agnostic)
+// ----------------------------------------------------------------------------
 
 // SafeWrite tries to write data into NATS KV with CAS retry logic.
 func SafeWrite(kv nats.KeyValue, key string, modifyFn func(current []byte) ([]byte, error)) error {
@@ -560,14 +515,17 @@ func SafeWrite(kv nats.KeyValue, key string, modifyFn func(current []byte) ([]by
 			if modErr != nil {
 				return modErr
 			}
+
 			_, err = kv.Create(key, newData)
 			if err == nil {
 				return nil
 			}
+
 			if errors.Is(err, nats.ErrKeyExists) {
 				time.Sleep(50 * time.Millisecond)
 				continue
 			}
+
 			return fmt.Errorf("failed to create key %q: %w", key, err)
 
 		case err != nil:
@@ -582,12 +540,15 @@ func SafeWrite(kv nats.KeyValue, key string, modifyFn func(current []byte) ([]by
 		if _, err = kv.Update(key, newData, entry.Revision()); err == nil {
 			return nil
 		}
+
 		if errors.Is(err, nats.ErrKeyExists) {
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
+
 		return fmt.Errorf("failed to update key %q: %w", key, err)
 	}
+
 	return fmt.Errorf("max retries reached for key %q", key)
 }
 
@@ -599,7 +560,10 @@ func WatchAndSync(ctx context.Context, kv nats.KeyValue, prefix string, syncFn f
 	}
 
 	go func() {
-		defer watcher.Stop()
+		defer func(watcher nats.KeyWatcher) {
+			_ = watcher.Stop()
+		}(watcher)
+
 		for {
 			select {
 			case <-ctx.Done():
@@ -608,6 +572,7 @@ func WatchAndSync(ctx context.Context, kv nats.KeyValue, prefix string, syncFn f
 				if !ok || update == nil || update.Value() == nil || update.Operation() == nats.KeyValueDelete {
 					continue
 				}
+
 				syncFn(update.Key(), update.Value())
 			}
 		}

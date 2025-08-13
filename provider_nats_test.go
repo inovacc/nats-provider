@@ -1,7 +1,6 @@
 package natsprovider
 
 import (
-	"context"
 	"log"
 	"os"
 	"testing"
@@ -14,14 +13,10 @@ import (
 var testObj testStruct
 
 type testStruct struct {
-	js  nats.JetStreamContext
-	ctx context.Context
+	js nats.JetStreamContext
 }
 
 func TestMain(m *testing.M) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	ns, err := server.NewServer(&server.Options{
 		JetStream: true,
 		Debug:     true,
@@ -47,7 +42,6 @@ func TestMain(m *testing.M) {
 		log.Fatalf("Error getting JetStream context: %v", err)
 	}
 
-	testObj.ctx = ctx
 	testObj.js = js
 
 	os.Exit(m.Run())

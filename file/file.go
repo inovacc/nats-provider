@@ -31,7 +31,9 @@ func (f *JetFile) Write(p []byte) (n int, err error) {
 	if err != nil {
 		return 0, fmt.Errorf("publish: %w", err)
 	}
+
 	log.Printf("published message: seq %d", ack.Sequence)
+
 	return len(p), nil
 }
 
@@ -45,10 +47,12 @@ func (f *JetFile) Seek(offset int64, whence int) (int64, error) {
 		if offset > 0 {
 			return 0, fmt.Errorf("invalid offset beyond end")
 		}
+
 		f.readSeq = f.readLast + uint64(offset)
 	default:
 		return 0, fmt.Errorf("invalid whence")
 	}
+
 	return int64(f.readSeq), nil
 }
 
@@ -57,8 +61,10 @@ func (f *JetFile) Read(p []byte) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("get msg: %w", err)
 	}
+
 	n := copy(p, msg.Data)
 	f.readSeq++
+
 	return n, nil
 }
 
@@ -75,21 +81,26 @@ func (f *JetFile) LoadAll(ctx context.Context) ([]byte, error) {
 	}
 
 	var content []byte
+
 	for {
 		msgs, err := sub.Fetch(1, nats.Context(ctx))
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				break // done reading
 			}
+
 			return nil, fmt.Errorf("fetch: %w", err)
 		}
+
 		if len(msgs) == 0 {
 			break
 		}
+
 		for _, msg := range msgs {
 			content = append(content, msg.Data...)
-			msg.Ack()
+			_ = msg.Ack()
 		}
 	}
+
 	return content, nil
 }

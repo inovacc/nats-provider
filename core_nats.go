@@ -17,6 +17,7 @@ func (c *coreProvider) Publish(subject string, msg []byte, headers map[string]st
 	for k, v := range headers {
 		m.Header.Set(k, v)
 	}
+
 	return c.nc.PublishMsg(m)
 }
 
@@ -32,6 +33,7 @@ func (c *coreProvider) Subscribe(subject string, handler MsgHandler) (Unsubscrib
 	if err != nil {
 		return nil, err
 	}
+
 	return sub, nil
 }
 
@@ -47,16 +49,19 @@ func (c *coreProvider) QueueSubscribe(subject, queue string, handler MsgHandler)
 	if err != nil {
 		return nil, err
 	}
+
 	return sub, nil
 }
 
 func (c *coreProvider) Request(subject string, msg []byte, timeoutMs int) (*Message, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
+
 	resp, err := c.nc.RequestWithContext(ctx, subject, msg)
 	if err != nil {
 		return nil, err
 	}
+
 	return &Message{
 		Subject: resp.Subject,
 		Reply:   resp.Reply,

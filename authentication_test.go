@@ -1,10 +1,10 @@
-package nats
+package natsprovider
 
 import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/inovacc/nats-provider/pkg/testutils"
+	"github.com/inovacc/nats-provider/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

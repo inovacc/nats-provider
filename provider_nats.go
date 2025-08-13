@@ -20,6 +20,7 @@ func NewNATSProvider(url string) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	js, err := nc.JetStream()
 	if err != nil {
 		return nil, err
